@@ -78,6 +78,14 @@ const REGISTER_MANIFEST = {
   ]
 };
 
+const UNSIGNED_REGISTER_MANIFEST = {
+  manifestVersion: REGISTER_MANIFEST.manifestVersion,
+  appVersion: REGISTER_MANIFEST.appVersion,
+  permissions: REGISTER_MANIFEST.permissions
+};
+
+const BLACKLISTED_CERTIFICATE = "blacklisted certificate";
+
 interface PendingRequest {
   resolve: (value: any) => void;
   reject: (reason: Error) => void;
@@ -106,7 +114,19 @@ export class LgClient {
 
   async connect(clientKey: string | undefined): Promise<{ clientKey: string }> {
     await this.openSocket();
-    return this.register(clientKey);
+    try {
+      return await this.register(clientKey, REGISTER_MANIFEST);
+    } catch (err) {
+      if (!(err instanceof Error) || !err.message.includes(BLACKLISTED_CERTIFICATE)) {
+        throw err;
+      }
+    }
+    this.ws?.removeAllListeners("close");
+    this.ws?.close();
+    this.connected = false;
+    await this.openSocket();
+
+    return this.register(clientKey, UNSIGNED_REGISTER_MANIFEST);
   }
 
   disconnect(): void {
@@ -192,12 +212,12 @@ export class LgClient {
     });
   }
 
-  private register(clientKey: string | undefined): Promise<{ clientKey: string }> {
+  private register(clientKey: string | undefined, manifest: object): Promise<{ clientKey: string }> {
     const id = "register_0";
     const payload: Record<string, unknown> = {
       forcePairing: false,
       pairingType: "PROMPT",
-      manifest: REGISTER_MANIFEST
+      manifest
     };
     if (clientKey) {
       payload["client-key"] = clientKey;
